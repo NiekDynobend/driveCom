@@ -29,8 +29,18 @@ void FrameLink::run(){
         std::cout<<"call connect" << std::endl;
         serial_port_.connect();
         cmd.connect = false;
-    }
-    if(cmd.ping){
+    }else if(cmd.disconnect){
+        serial_port_.disconnect();
+        cmd.disconnect = false;
+    }else if(cmd.ping){
+        cmd.ping = false;
+        std::cout<<"ping.." << std::endl;
+        CanFrame frame{};                  // {} = all zero, no garbage in unused bytes
+        frame.id      = MSG_PING;
+        frame.len     = PING_LEN;
+        frame.data[0] = ping_counter_++;   // PONG should echo this back
+        frame.data[1] = ping_counter_+1;
+        send_frame_ = frame;
         FrameLink::send(&send_frame_);
     }
     ui_interface_.mtx.unlock();

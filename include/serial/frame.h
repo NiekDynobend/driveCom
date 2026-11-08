@@ -1,7 +1,6 @@
 #ifndef CAN_FRAME_H
 #define CAN_FRAME_H
 
-#include <array>
 #include <cstdint>
 
 //id 0x080  : emergence drive->controller

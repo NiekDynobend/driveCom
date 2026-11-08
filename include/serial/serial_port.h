@@ -1,7 +1,4 @@
 #include <windows.h>
-#include <tchar.h>
-#include <stdio.h>
-#include <stdbool.h>
 #include <iostream>
 
 #ifndef SERIAL_PORT_H
@@ -17,6 +14,7 @@ class SerialPort{
 
         void init();
         bool connect();
+        bool disconnect();
         bool write(uint8_t*, uint8_t);
 };
 

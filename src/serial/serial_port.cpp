@@ -39,14 +39,46 @@ bool SerialPort::connect()
 
         //  Build on the current configuration by first retrieving all current
         //  settings.
-        bool bSuccess = GetCommState(hCom, &dcb);
-        if(bSuccess){
-            std::cout<<"Connection Successfull!"<<std::endl;
-            return bSuccess;
-        }else{
-            std::cout<<"getComState Failed with error:"<<GetLastError() << std::endl;
-            return bSuccess;
+        dcb.DCBlength = sizeof(DCB);
+        if(!GetCommState(hCom, &dcb)){
+            std::cout << "GetCommState failed: " << GetLastError() << std::endl;
+            return false;
         }
+        dcb.BaudRate     = CBR_115200;
+        dcb.ByteSize     = 8;
+        dcb.Parity       = NOPARITY;
+        dcb.StopBits     = ONESTOPBIT;
+        dcb.fBinary      = TRUE;
+        dcb.fOutxCtsFlow = FALSE;
+        dcb.fOutxDsrFlow = FALSE;
+        dcb.fOutX        = FALSE;
+        dcb.fInX         = FALSE;
+        dcb.fDtrControl  = DTR_CONTROL_ENABLE;
+        dcb.fRtsControl  = RTS_CONTROL_ENABLE;
+
+        if(!SetCommState(hCom, &dcb)){
+            std::cout << "SetCommState failed: " << GetLastError() << std::endl;
+            return false;
+        }
+        std::cout << "Connected at 115200 8N1" << std::endl;
+        return true;
+}
+
+bool SerialPort::disconnect(){
+    std::cout<<"disconnecting" << std::endl;
+    if(hCom==INVALID_HANDLE_VALUE){
+        return true;
+    }
+    
+    BOOL ok = CloseHandle(hCom);
+    hCom = INVALID_HANDLE_VALUE;          // mark as closed, so write()/connect() know
+    if(!ok){
+        std::cout << "CloseHandle failed with error: " << GetLastError() << std::endl;
+    }else{
+        std::cout<<"disconnecting succesfull" << std::endl;
+    }
+    
+    return ok;
 }
 
 
