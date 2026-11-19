@@ -1,35 +1,15 @@
-#include <iostream>
-#include <thread>
-#include <mutex>
-
 #ifndef USER_INTERFACE_H
 #define USER_INTERFACE_H
 
-struct CommandInterface{
-    bool connect{false};
-    bool disconnect{false};
-    bool ping{false};
-};
+class FrameLink;
 
-struct StatusInterface{
-    bool connected{false};
-};
+class UserInterface {
+public:
+    explicit UserInterface(FrameLink& link);
+    void run();
 
-struct Interface{
-    CommandInterface command;
-    StatusInterface status;
-    std::mutex mtx;
-};
-
-
-class UserInterface{
-    public:
-        UserInterface(Interface&);
-
-        void run();
-
-    private:
-        Interface& interface_;
+private:
+    FrameLink& link_;
 };
 
 #endif

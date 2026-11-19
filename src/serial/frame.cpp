@@ -1,49 +1,47 @@
-#include <iostream>
-
 #include "serial/frame.h"
+#include "serial/protocol.h"
 
+#include <algorithm>
 
-bool encodeFrame(const CanFrame* frame, uint8_t* encoded_frame){
-    if(frame==NULL){
-        printf("Encoder received CanFrame==Null");
+bool encodeFrame(const CanFrame* frame, uint8_t* encoded)
+{
+    if (!frame || !encoded || frame->len > DATA_SIZE) {
         return false;
     }
-    if(encoded_frame==NULL){
-        printf("encoder received encoded_frame==NULL");
-        return false;
-    }
-
-    encoded_frame[0] = START_BYTE;
-    encoded_frame[1] = (uint8_t)(frame->id);
-    encoded_frame[2] = (uint8_t)((frame->id)>>8);
-    encoded_frame[3] = frame->len;
-    
-    for(int idx=0; idx<DATA_SIZE; idx++){
-        encoded_frame[4+idx] = frame->data[idx];
-    }
-    encoded_frame[12] = SERIAL_CRC;
+    encoded[0] = START_BYTE;
+    put_u16(encoded + 1, frame->id);
+    encoded[3] = frame->len;
+    std::copy_n(frame->data, frame->len, encoded + 4);
+    std::fill(encoded + 4 + frame->len, encoded + CAN_DATA_SIZE - 1, 0);
+    encoded[CAN_DATA_SIZE - 1] = FRAME_TRAILER;
     return true;
 }
 
-bool decodeFrame(const uint8_t* encoded_frame, CanFrame* decoded_frame){
-    if(encoded_frame==NULL || decoded_frame==NULL){
-        std::cout <<"Decoder: either encoded frame or canFrame is NULL."<<std::endl;
+bool decodeFrame(const uint8_t* encoded, CanFrame* frame)
+{
+    if (!encoded || !frame || encoded[0] != START_BYTE ||
+        encoded[3] > DATA_SIZE || encoded[CAN_DATA_SIZE - 1] != FRAME_TRAILER) {
         return false;
     }
-    if(encoded_frame[0]!=START_BYTE){
-        std::cout<<"Decoder: First byte of encoded frame is not equal to start byte" <<std::endl;
-        return false;
-    }
-    if(encoded_frame[3]>DATA_SIZE){
-        std::cout<<"Decoder: data length is larger than max size of 8." << std::endl;
-        return false;
-    }
-
-    decoded_frame->id = (uint16_t)(encoded_frame[1] | (encoded_frame[2] << 8));
-    decoded_frame->len = encoded_frame[3];
-    for(int idx=0; idx<DATA_SIZE; idx++){
-        decoded_frame->data[idx] = encoded_frame[4+idx];
-    }
+    frame->id = get_u16(encoded + 1);
+    frame->len = encoded[3];
+    std::copy_n(encoded + 4, DATA_SIZE, frame->data);
     return true;
 }
 
+bool FrameDecoder::feed(uint8_t byte, CanFrame& frame)
+{
+    if ((size_ == 3 && byte > DATA_SIZE) ||
+        (size_ == CAN_DATA_SIZE - 1 && byte != FRAME_TRAILER)) {
+        size_ = 0;
+    }
+    if (size_ == 0 && byte != START_BYTE) {
+        return false;
+    }
+    buffer_[size_++] = byte;
+    if (size_ < CAN_DATA_SIZE) {
+        return false;
+    }
+    size_ = 0;
+    return decodeFrame(buffer_, &frame);
+}

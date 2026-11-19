@@ -1,98 +1,89 @@
-#include <iostream>
 #include "serial/serial_port.h"
 
-void SerialPort::init()
+#include <iostream>
+
+SerialPort::~SerialPort()
 {
-    std::cout<<"Init serial port." <<std::endl;
-    dcb.DCBlength = sizeof(DCB);
-    dcb.BaudRate = 115200;
-    dcb.ByteSize = 8;
-    dcb.Parity = NOPARITY;
-    dcb.StopBits = ONESTOPBIT;
-    dcb.fOutxCtsFlow = FALSE;
-    dcb.fOutxDsrFlow = FALSE;
-    dcb.fOutX = FALSE;
-    dcb.fInX = FALSE;
-    dcb.fBinary = TRUE;
-    dcb.fDtrControl = DTR_CONTROL_ENABLE;
+    disconnect();
 }
 
-bool SerialPort::connect()
+bool SerialPort::connect(const std::string& port)
 {
-        std::cout<<"Connect serial port" << std::endl;
-        hCom = CreateFile( pcCommPort,
-                GENERIC_READ | GENERIC_WRITE,
-                0,      //  must be opened with exclusive-access
-                NULL,   //  default security attributes
-                OPEN_EXISTING, //  must use OPEN_EXISTING
-                0,      //  not overlapped I/O
-                NULL ); //  hTemplate must be NULL for comm devices
-        
-        if(hCom==INVALID_HANDLE_VALUE)
-        {
-            std::cout<<"Create File Failed with Error: " << GetLastError() << std::endl;
-            return false;
-        }
-
-        //  Initialize the DCB structure.
-        SecureZeroMemory(&dcb, sizeof(DCB));
-
-        //  Build on the current configuration by first retrieving all current
-        //  settings.
-        dcb.DCBlength = sizeof(DCB);
-        if(!GetCommState(hCom, &dcb)){
-            std::cout << "GetCommState failed: " << GetLastError() << std::endl;
-            return false;
-        }
-        dcb.BaudRate     = CBR_115200;
-        dcb.ByteSize     = 8;
-        dcb.Parity       = NOPARITY;
-        dcb.StopBits     = ONESTOPBIT;
-        dcb.fBinary      = TRUE;
-        dcb.fOutxCtsFlow = FALSE;
-        dcb.fOutxDsrFlow = FALSE;
-        dcb.fOutX        = FALSE;
-        dcb.fInX         = FALSE;
-        dcb.fDtrControl  = DTR_CONTROL_ENABLE;
-        dcb.fRtsControl  = RTS_CONTROL_ENABLE;
-
-        if(!SetCommState(hCom, &dcb)){
-            std::cout << "SetCommState failed: " << GetLastError() << std::endl;
-            return false;
-        }
-        std::cout << "Connected at 115200 8N1" << std::endl;
-        return true;
-}
-
-bool SerialPort::disconnect(){
-    std::cout<<"disconnecting" << std::endl;
-    if(hCom==INVALID_HANDLE_VALUE){
-        return true;
+    if (!disconnect()) {
+        return false;
     }
-    
-    BOOL ok = CloseHandle(hCom);
-    hCom = INVALID_HANDLE_VALUE;          // mark as closed, so write()/connect() know
-    if(!ok){
-        std::cout << "CloseHandle failed with error: " << GetLastError() << std::endl;
-    }else{
-        std::cout<<"disconnecting succesfull" << std::endl;
-    }
-    
-    return ok;
-}
-
-
-bool SerialPort::write(uint8_t*        data, uint8_t len){
-    if(hCom == INVALID_HANDLE_VALUE || data==NULL){
+    const std::string device = R"(\\.\)" + port;
+    handle_ = CreateFileA(device.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                          nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle_ == INVALID_HANDLE_VALUE) {
+        std::cerr << "Could not open " << port << " (Windows error "
+                  << GetLastError() << ").\n";
         return false;
     }
 
-    DWORD written = 0;                                  // Windows fills this in
-    BOOL ok = WriteFile(hCom,                           // which port
-                        data,                           // the bytes
-                        static_cast<DWORD>(len),        // how many
-                        &written,                       // out: how many were actually written
-                        nullptr);                       // no async I/O
+    DCB settings{};
+    settings.DCBlength = sizeof(settings);
+    if (!GetCommState(handle_, &settings)) {
+        std::cerr << "Could not read settings for " << port << " (Windows error "
+                  << GetLastError() << ").\n";
+        disconnect();
+        return false;
+    }
+    settings.BaudRate = CBR_115200;
+    settings.ByteSize = 8;
+    settings.Parity = NOPARITY;
+    settings.StopBits = ONESTOPBIT;
+    settings.fBinary = TRUE;
+    settings.fParity = FALSE;
+    settings.fOutxCtsFlow = FALSE;
+    settings.fOutxDsrFlow = FALSE;
+    settings.fDsrSensitivity = FALSE;
+    settings.fOutX = FALSE;
+    settings.fInX = FALSE;
+    settings.fErrorChar = FALSE;
+    settings.fNull = FALSE;
+    settings.fAbortOnError = FALSE;
+    settings.fDtrControl = DTR_CONTROL_ENABLE;
+    settings.fRtsControl = RTS_CONTROL_ENABLE;
 
-    return ok && written == len;  
+    COMMTIMEOUTS timeouts{};
+    timeouts.ReadIntervalTimeout = MAXDWORD; // Return immediately with buffered bytes.
+    timeouts.WriteTotalTimeoutConstant = 250;
+    if (!SetCommState(handle_, &settings) ||
+        !SetCommTimeouts(handle_, &timeouts) ||
+        !PurgeComm(handle_, PURGE_RXCLEAR)) {
+        std::cerr << "Could not configure " << port << " (Windows error "
+                  << GetLastError() << ").\n";
+        disconnect();
+        return false;
+    }
+    return true;
+}
+
+bool SerialPort::disconnect()
+{
+    if (handle_ == INVALID_HANDLE_VALUE) {
+        return true;
+    }
+    if (!CloseHandle(handle_)) {
+        return false;
+    }
+    handle_ = INVALID_HANDLE_VALUE;
+    return true;
+}
+
+bool SerialPort::write(const uint8_t* data, DWORD size)
+{
+    DWORD written = 0;
+    return handle_ != INVALID_HANDLE_VALUE &&
+           WriteFile(handle_, data, size, &written, nullptr) && written == size;
+}
+
+bool SerialPort::read(uint8_t& byte, bool& received)
+{
+    DWORD count = 0;
+    const bool ok = handle_ != INVALID_HANDLE_VALUE &&
+                    ReadFile(handle_, &byte, 1, &count, nullptr);
+    received = ok && count == 1;
+    return ok;
 }

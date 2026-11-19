@@ -1,27 +1,91 @@
 #include "ui/user_interface.h"
+#include "serial/frame_link.h"
+#include "serial/protocol.h"
 
+#include <iostream>
+#include <sstream>
+#include <string>
 
-UserInterface::UserInterface(Interface& interface)
-    : interface_(interface){}
+UserInterface::UserInterface(FrameLink& link) : link_(link) {}
 
+void UserInterface::run()
+{
+    const char* help = "Commands: connect [COM port], disconnect, ping, current, "
+                       "enable <speed -100..100>, set_pwm <percent -100..100>, "
+                       "disable, help, quit\n";
+    std::cout << help;
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream input(line);
+        std::string command;
+        std::string extra;
+        if (!(input >> command)) {
+            continue;
+        }
 
-void UserInterface::run(){
-    std::string txt_input{""};
+        if (command == "connect") {
+            std::string port;
+            if (!(input >> port)) {
+                port = "COM7";
+            }
+            if (input >> extra) {
+                std::cout << "Usage: connect [COM port]\n";
+            } else if (link_.connect(port)) {
+                std::cout << "Connected to " << port << " at 115200 8N1.\n";
+            }
+            continue;
+        }
 
-    std::cin>>txt_input;
+        int speed = 0;
+        const bool setPwm = command == "set_pwm";
+        const bool enableDrive = command == "enable" || setPwm;
+        if (enableDrive) {
+            if (!(input >> speed) || speed < -100 || speed > 100 || input >> extra) {
+                std::cout << "Usage: " << command << " <integer "
+                          << (setPwm ? "percent" : "speed") << " -100..100>\n";
+                continue;
+            }
+        } else if (input >> extra) {
+            std::cout << help;
+            continue;
+        }
 
-    if(txt_input=="connect"){
-        interface_.mtx.lock();
-        interface_.command.connect = true;
-        interface_.mtx.unlock();
-    }else if(txt_input=="disconnect"){
-        interface_.mtx.lock();
-        interface_.command.disconnect = true;
-        interface_.command.connect = false;
-        interface_.mtx.unlock();
-    }else if(txt_input=="ping"){
-        interface_.mtx.lock();
-        interface_.command.ping = true;
-        interface_.mtx.unlock();
+        if (command == "disconnect") {
+            std::cout << (link_.disconnect() ? "Disconnected.\n" : "Could not close the serial port.\n");
+        } else if (command == "ping") {
+            if (link_.ping()) {
+                std::cout << "Pong received.\n";
+            }
+        } else if (command == "current") {
+            uint8_t status = 0;
+            int milliamps = 0;
+            if (link_.requestCurrent(status, milliamps)) {
+                switch (status) {
+                case CURRENT_STATUS_OK: std::cout << "Current: " << milliamps << " mA\n"; break;
+                case CURRENT_STATUS_SENSOR_ERROR: std::cout << "Current sensor unavailable or read failed.\n"; break;
+                case CURRENT_STATUS_INVALID_REQUEST: std::cout << "Drive rejected the current request.\n"; break;
+                default: std::cout << "Unknown current status: " << static_cast<int>(status) << '\n'; break;
+                }
+            }
+        } else if (enableDrive || command == "disable") {
+            uint8_t status = 0;
+            int appliedSpeed = 0;
+            const auto controlword = enableDrive ? CW_ENABLE : CW_DISABLE;
+            if (link_.setDrive(controlword, speed, status, appliedSpeed)) {
+                switch (status) {
+                case COMMAND_STATUS_OK:
+                    std::cout << (setPwm ? "Applied PWM: " : "Applied speed: ")
+                              << appliedSpeed << "%\n";
+                    break;
+                case COMMAND_STATUS_INVALID: std::cout << "Drive rejected the command.\n"; break;
+                case COMMAND_STATUS_DRIVER_ERROR: std::cout << "Motor driver failed to apply the command.\n"; break;
+                default: std::cout << "Unknown command status: " << static_cast<int>(status) << '\n'; break;
+                }
+            }
+        } else if (command == "quit") {
+            return;
+        } else {
+            std::cout << help;
+        }
     }
 }

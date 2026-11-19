@@ -1,21 +1,23 @@
 #ifndef DRIVE_PROTOCOL_H
 #define DRIVE_PROTOCOL_H
 
+#include "serial/protocol.h"
+
 enum message_id
 {
-    STATUS_ID = 0x100,
-    COMMAND_ID = 0x200
+    STATUS_ID = MSG_STATUS,
+    COMMAND_ID = MSG_COMMAND
 };
 
 enum control_word
 {
-    ENABLE = 0x0000,
-    DISABLE = 0x0001
+    ENABLE = CW_ENABLE,
+    DISABLE = CW_DISABLE
 };
 
 enum status_word
 {
-    STATE = 0x000
+    STATE = SW_DISABLED
 };
 
 #endif

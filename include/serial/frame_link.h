@@ -1,30 +1,25 @@
-#include "frame.h"
-#include "serial_port.h"
-#include "ui/user_interface.h"
-#include "serial/protocol.h"
-
 #ifndef FRAME_LINK_H
 #define FRAME_LINK_H
 
-class FrameLink{
-    public:
-        FrameLink(Interface&);
+#include "serial/frame.h"
+#include "serial/serial_port.h"
 
+class FrameLink {
+public:
+    bool connect(const std::string& port);
+    bool disconnect();
+    bool ping();
+    bool requestCurrent(uint8_t& status, int& milliamps);
+    bool setDrive(uint16_t controlword, int speed, uint8_t& status, int& appliedSpeed);
 
-        // methods
-        bool send(const CanFrame*);
-        bool poll(CanFrame* );
+private:
+    bool exchange(const CanFrame& request, CanFrame& reply, uint16_t replyId,
+                  uint8_t replyLength, int counterIndex = -1, uint8_t counter = 0);
 
-        void run();
-        
-
-    private:
-        bool connected{false};
-        CanFrame received_frame_;
-        CanFrame send_frame_;
-        SerialPort serial_port_;
-        Interface& ui_interface_;
-        int ping_counter_{0};
+    SerialPort serial_;
+    FrameDecoder decoder_;
+    uint8_t pingCounter_ = 0;
+    uint8_t commandCounter_ = 0;
 };
 
 #endif

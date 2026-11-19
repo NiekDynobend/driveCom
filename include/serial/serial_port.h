@@ -1,21 +1,24 @@
-#include <windows.h>
-#include <iostream>
-
 #ifndef SERIAL_PORT_H
 #define SERIAL_PORT_H
 
-class SerialPort{
-    public:
-        DCB dcb;      // serial config
-        HANDLE hCom; //ticket
-        TCHAR * pcCommPort = TEXT("COM7");
-        SerialPort(){}
+#include <cstdint>
+#include <string>
+#include <windows.h>
 
+class SerialPort {
+public:
+    SerialPort() = default;
+    ~SerialPort();
+    SerialPort(const SerialPort&) = delete;
+    SerialPort& operator=(const SerialPort&) = delete;
 
-        void init();
-        bool connect();
-        bool disconnect();
-        bool write(uint8_t*, uint8_t);
+    bool connect(const std::string& port);
+    bool disconnect();
+    bool write(const uint8_t* data, DWORD size);
+    bool read(uint8_t& byte, bool& received);
+
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
 };
 
 #endif

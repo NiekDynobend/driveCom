@@ -1,51 +1,89 @@
 #include "serial/frame_link.h"
+#include "serial/protocol.h"
 
-FrameLink::FrameLink(Interface& ui_interface)
-    : ui_interface_(ui_interface)
-    {}
+#include <chrono>
+#include <iostream>
+#include <thread>
 
-bool FrameLink::send(const CanFrame* frame){
-    if(frame==NULL){
-        return false;
-    }
-    uint8_t encoded_data[CAN_DATA_SIZE];
-    if(!encodeFrame(frame, encoded_data)){
-        return false;
-    }
-
-    serial_port_.write(encoded_data, (uint8_t)CAN_DATA_SIZE);
-    return true;
-
-}
-bool FrameLink::poll(CanFrame* frame ){
-    return true;
+bool FrameLink::connect(const std::string& port)
+{
+    decoder_ = {};
+    return serial_.connect(port);
 }
 
-void FrameLink::run(){
-    ui_interface_.mtx.lock();
-    CommandInterface& cmd = ui_interface_.command;
-    
-    if(cmd.connect){
-        std::cout<<"call connect" << std::endl;
-        serial_port_.connect();
-        cmd.connect = false;
-    }else if(cmd.disconnect){
-        serial_port_.disconnect();
-        cmd.disconnect = false;
-    }else if(cmd.ping){
-        cmd.ping = false;
-        std::cout<<"ping.." << std::endl;
-        CanFrame frame{};                  // {} = all zero, no garbage in unused bytes
-        frame.id      = MSG_PING;
-        frame.len     = PING_LEN;
-        frame.data[0] = ping_counter_++;   // PONG should echo this back
-        frame.data[1] = ping_counter_+1;
-        send_frame_ = frame;
-        FrameLink::send(&send_frame_);
+bool FrameLink::disconnect()
+{
+    decoder_ = {};
+    return serial_.disconnect();
+}
+
+bool FrameLink::ping()
+{
+    CanFrame request{MSG_PING, PING_LEN, {pingCounter_++}};
+    CanFrame reply{};
+    return exchange(request, reply, MSG_PONG, PING_LEN, 0, request.data[0]);
+}
+
+bool FrameLink::requestCurrent(uint8_t& status, int& milliamps)
+{
+    CanFrame request{MSG_CURRENT_REQUEST, CURRENT_REQUEST_LEN, {}};
+    CanFrame reply{};
+    if (!exchange(request, reply, MSG_CURRENT_RESPONSE, CURRENT_RESPONSE_LEN)) {
+        return false;
     }
-    ui_interface_.mtx.unlock();
+    status = reply.data[0];
+    const auto encoded = get_u16(reply.data + 1);
+    milliamps = encoded < 0x8000 ? encoded : encoded - 0x10000;
+    return true;
+}
 
+bool FrameLink::setDrive(uint16_t controlword, int speed, uint8_t& status, int& appliedSpeed)
+{
+    if (speed < -100 || speed > 100) {
+        return false;
+    }
+    CanFrame request{MSG_COMMAND, COMMAND_LEN, {}};
+    put_u16(request.data, controlword);
+    request.data[2] = commandCounter_++;
+    request.data[3] = static_cast<uint8_t>(speed);
 
-    // poll every cycle
-    poll(&received_frame_);
+    CanFrame reply{};
+    if (!exchange(request, reply, MSG_COMMAND_RESPONSE, COMMAND_RESPONSE_LEN,
+                  1, request.data[2])) {
+        return false;
+    }
+    status = reply.data[0];
+    appliedSpeed = reply.data[2] < 0x80 ? reply.data[2] : reply.data[2] - 0x100;
+    return true;
+}
+
+bool FrameLink::exchange(const CanFrame& request, CanFrame& reply, uint16_t replyId,
+                         uint8_t replyLength, int counterIndex, uint8_t counter)
+{
+    uint8_t encoded[CAN_DATA_SIZE];
+    if (!encodeFrame(&request, encoded) || !serial_.write(encoded, sizeof(encoded))) {
+        std::cerr << "Could not send request. Check the serial connection.\n";
+        return false;
+    }
+
+    using namespace std::chrono_literals;
+    const auto deadline = std::chrono::steady_clock::now() + 1s;
+    while (std::chrono::steady_clock::now() < deadline) {
+        uint8_t byte = 0;
+        bool received = false;
+        if (!serial_.read(byte, received)) {
+            std::cerr << "Could not read from the serial port.\n";
+            break;
+        }
+        if (!received) {
+            std::this_thread::sleep_for(1ms);
+        } else if (decoder_.feed(byte, reply) && reply.id == replyId &&
+                   reply.len == replyLength &&
+                   (counterIndex < 0 || reply.data[counterIndex] == counter)) {
+            return true;
+        }
+    }
+    decoder_ = {};
+    std::cerr << "No matching reply from the drive.\n";
+    return false;
 }

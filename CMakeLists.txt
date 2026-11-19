@@ -5,7 +5,6 @@ project(McDriveControl)
 add_executable(mc_control 
 src/main.cpp
 src/serial/serial_port.cpp
-src/thread/thread_timer.cpp
 src/ui/user_interface.cpp
 src/serial/frame_link.cpp
 src/serial/frame.cpp)
