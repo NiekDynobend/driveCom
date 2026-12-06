@@ -19,6 +19,7 @@ add_library(drivecom_core STATIC
     src/drive/serial_drive.cpp
     src/drive/sim_drive.cpp
     src/drive/drive_controller.cpp
+    src/drive/profile.cpp
     src/net/json_lite.cpp
     src/net/tcp_server.cpp)
 target_include_directories(drivecom_core PUBLIC include)

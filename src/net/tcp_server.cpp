@@ -1,7 +1,9 @@
 #include "net/tcp_server.h"
 #include "net/json_lite.h"
+#include "serial/protocol.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -188,19 +190,58 @@ void TcpServer::runSession(socket_t client, const std::string& peer)
             pong.add("type", "pong").add("t", static_cast<long long>(t));
             return sendLine(client, pong);
         }
+        if (type == "profile_start") {
+            double id = 0;
+            std::string text;
+            std::string error;
+            Profile profile;
+            bool ok = json::getNumber(message, "id", id) && id >= 1 && id <= 2147483647.0 &&
+                      json::getString(message, "segments", text);
+            if (!ok) {
+                error = "profile_start needs id and segments";
+            } else {
+                ok = Profile::parse(text, profile, error) && controller_.startProfile(static_cast<int>(id), profile, error);
+            }
+            json::Writer ack;
+            ack.add("type", "profile_ack").add("id", static_cast<long long>(id)).add("ok", ok).add("reason", ok ? "" : error);
+            return sendLine(client, ack);
+        }
+        if (type == "profile_abort") {
+            controller_.abortProfile();
+            return true;
+        }
         if (type == "setpoint") {
             double seq = 0;
             double speed = 0;
+            double current = 0;
+            double resistance = 0;
             bool enable = false;
-            if (!json::getNumber(message, "seq", seq) || !json::getBool(message, "enable", enable) ||
-                !json::getNumber(message, "speed", speed) || seq < 0 || seq > 4294967295.0) {
+            std::string mode = "duty";
+            json::getString(message, "mode", mode);          // optional, default duty
+            const bool current_mode = mode == "current";
+            const bool valid = json::getNumber(message, "seq", seq) && json::getBool(message, "enable", enable) &&
+                               seq >= 0 && seq <= 4294967295.0 && (current_mode || mode == "duty") &&
+                               (current_mode ? json::getNumber(message, "current", current)
+                                             : json::getNumber(message, "speed", speed));
+            if (!valid) {
                 json::Writer event;
                 event.add("type", "event").add("level", "warn").add("text", "Invalid setpoint ignored");
                 return sendLine(client, event);
             }
+            json::getNumber(message, "res_mohm", resistance);   // optional, 0 = the drive's default
             if (speed < -100 || speed > 100) {
                 json::Writer event;
                 event.add("type", "event").add("level", "warn").add("text", "Setpoint speed out of range, ignored");
+                return sendLine(client, event);
+            }
+            if (current < -CURRENT_SETPOINT_MAX_MA || current > CURRENT_SETPOINT_MAX_MA) {
+                json::Writer event;
+                event.add("type", "event").add("level", "warn").add("text", "Setpoint current out of range, ignored");
+                return sendLine(client, event);
+            }
+            if (resistance < 0 || resistance > 655350) {
+                json::Writer event;
+                event.add("type", "event").add("level", "warn").add("text", "Motor resistance out of range, ignored");
                 return sendLine(client, event);
             }
             const uint32_t number = static_cast<uint32_t>(seq);
@@ -209,7 +250,12 @@ void TcpServer::runSession(socket_t client, const std::string& peer)
             }
             session.have_seq = true;
             session.last_seq = number;
-            controller_.setSetpoint(enable, static_cast<int>(speed));
+            if (current_mode) {
+                controller_.setCurrentSetpoint(enable, static_cast<int>(std::lround(current)),
+                                               static_cast<int>(std::lround(resistance)));
+            } else {
+                controller_.setSetpoint(enable, static_cast<int>(speed));
+            }
             return true;
         }
         json::Writer event;
@@ -276,10 +322,20 @@ void TcpServer::runSession(socket_t client, const std::string& peer)
                 .add("enabled", status.enabled)
                 .add("latched", status.latched)
                 .add("target", status.target_speed)
+                .add("mode", status.current_mode ? "current" : "duty")
+                .add("target_current", status.target_current_ma)
                 .add("speed", status.applied_speed)
                 .add("current_valid", status.current_valid)
                 .add("current_ma", status.milliamps)
                 .add("voltage_mv", status.millivolts)
+                .add("encoder_valid", status.encoder_valid)
+                .add("encoder_counts", static_cast<long long>(status.encoder_counts))
+                .add("encoder_cps", status.encoder_cps)
+                .add("t_ms", static_cast<long long>(status.time_ms))
+                .add("profile", status.profile_running)
+                .add("profile_id", status.profile_id)
+                .add("profile_t_ms", static_cast<long long>(status.profile_elapsed_ms))
+                .add("profile_len_ms", static_cast<long long>(status.profile_length_ms))
                 .add("seq", static_cast<long long>(session.last_seq));
             if (open && !sendLine(client, message)) {
                 open = false;
