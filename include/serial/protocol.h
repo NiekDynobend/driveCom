@@ -35,7 +35,7 @@
 
 /* Empty request. Response payload: status, signed little-endian mA. */
 #define CURRENT_REQUEST_LEN 0
-#define CURRENT_RESPONSE_LEN 3
+#define CURRENT_RESPONSE_LEN 5
 #define CURRENT_STATUS_OK 0u
 #define CURRENT_STATUS_SENSOR_ERROR 1u
 #define CURRENT_STATUS_INVALID_REQUEST 2u

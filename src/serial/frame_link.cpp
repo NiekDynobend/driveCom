@@ -24,7 +24,7 @@ bool FrameLink::ping()
     return exchange(request, reply, MSG_PONG, PING_LEN, 0, request.data[0]);
 }
 
-bool FrameLink::requestCurrent(uint8_t& status, int& milliamps)
+bool FrameLink::requestCurrent(uint8_t& status, int& milliamps, int& millivolts)
 {
     CanFrame request{MSG_CURRENT_REQUEST, CURRENT_REQUEST_LEN, {}};
     CanFrame reply{};
@@ -34,6 +34,7 @@ bool FrameLink::requestCurrent(uint8_t& status, int& milliamps)
     status = reply.data[0];
     const auto encoded = get_u16(reply.data + 1);
     milliamps = encoded < 0x8000 ? encoded : encoded - 0x10000;
+    millivolts = get_u16(reply.data + 3);
     return true;
 }
 

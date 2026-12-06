@@ -1,4 +1,8 @@
+#ifdef _WIN32
+
 #include "serial/serial_port.h"
+
+#include <windows.h>
 
 #include <iostream>
 
@@ -72,11 +76,12 @@ bool SerialPort::disconnect()
     return true;
 }
 
-bool SerialPort::write(const uint8_t* data, DWORD size)
+bool SerialPort::write(const uint8_t* data, std::size_t size)
 {
     DWORD written = 0;
     return handle_ != INVALID_HANDLE_VALUE &&
-           WriteFile(handle_, data, size, &written, nullptr) && written == size;
+           WriteFile(handle_, data, static_cast<DWORD>(size), &written, nullptr) &&
+           written == size;
 }
 
 bool SerialPort::read(uint8_t& byte, bool& received)
@@ -87,3 +92,5 @@ bool SerialPort::read(uint8_t& byte, bool& received)
     received = ok && count == 1;
     return ok;
 }
+
+#endif  // _WIN32

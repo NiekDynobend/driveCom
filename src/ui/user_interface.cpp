@@ -59,9 +59,10 @@ void UserInterface::run()
         } else if (command == "current") {
             uint8_t status = 0;
             int milliamps = 0;
-            if (link_.requestCurrent(status, milliamps)) {
+            int millivolts = 0;
+            if (link_.requestCurrent(status, milliamps, millivolts)) {
                 switch (status) {
-                case CURRENT_STATUS_OK: std::cout << "Current: " << milliamps << " mA\n"; break;
+                case CURRENT_STATUS_OK: std::cout << "Current: " << milliamps << " mA , " <<"Voltage: " << millivolts << " mV \n"; break;
                 case CURRENT_STATUS_SENSOR_ERROR: std::cout << "Current sensor unavailable or read failed.\n"; break;
                 case CURRENT_STATUS_INVALID_REQUEST: std::cout << "Drive rejected the current request.\n"; break;
                 default: std::cout << "Unknown current status: " << static_cast<int>(status) << '\n'; break;

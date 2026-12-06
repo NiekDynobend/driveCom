@@ -6,6 +6,10 @@ ThreadTimer::ThreadTimer(
     std::function<void()> function)
 : period_(period), thread_function_(std::move(function)){}
 
+ThreadTimer::~ThreadTimer(){
+    stop();
+}
+
 void ThreadTimer::start(){
     if(thread_.joinable()){
         return;
@@ -19,7 +23,6 @@ void ThreadTimer::stop(){
     if(thread_.joinable()){
         thread_.join();
     }
-    thread_.join();
 }
 
 void ThreadTimer::run(){

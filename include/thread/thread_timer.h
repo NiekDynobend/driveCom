@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <thread>
@@ -8,6 +9,9 @@
 class ThreadTimer{
     public:
         ThreadTimer(std::chrono::milliseconds , std::function<void()>);
+        ~ThreadTimer();
+        ThreadTimer(const ThreadTimer&) = delete;
+        ThreadTimer& operator=(const ThreadTimer&) = delete;
 
         void start();
         void run();

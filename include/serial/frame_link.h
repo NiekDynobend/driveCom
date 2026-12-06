@@ -9,7 +9,7 @@ public:
     bool connect(const std::string& port);
     bool disconnect();
     bool ping();
-    bool requestCurrent(uint8_t& status, int& milliamps);
+    bool requestCurrent(uint8_t& status, int& milliamps, int& millivolts);
     bool setDrive(uint16_t controlword, int speed, uint8_t& status, int& appliedSpeed);
 
 private:
